@@ -1,0 +1,611 @@
+{% extends "base.html" %}
+{% block title %}Molecule Intelligence Platform · Single Page{% endblock %}
+{% block extra_head %}
+<!-- Ketcher editor is self-hosted: static/ketcher (built from ketcher-app/) -->
+<style>
+  .search-type-toggle{display:grid;grid-template-columns:1fr;gap:8px;margin:10px 0 16px}
+  /* Side-by-side input layout: editor left, search options right */
+  .input-grid{display:grid;grid-template-columns:1.3fr .7fr;gap:24px;align-items:start;margin-top:6px}
+  @media(max-width:980px){.input-grid{grid-template-columns:1fr}}
+  .side-panel{position:sticky;top:84px}
+  @media(max-width:980px){.side-panel{position:static}}
+  .search-type-card{position:relative;display:block;cursor:pointer}
+  .search-type-card input{position:absolute;opacity:0;pointer-events:none}
+  .search-type-inner{display:block;border:1px solid var(--border);border-radius:9px;padding:12px 14px;background:var(--surface);transition:.15s}
+  .search-type-card:hover .search-type-inner{border-color:var(--border-strong)}
+  .search-type-card input:checked + .search-type-inner{border-color:var(--primary);background:#f7f7ff}
+  .search-type-card input:focus-visible + .search-type-inner{outline:2px solid rgba(79,70,229,.4);outline-offset:2px}
+  .search-type-inner strong{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--text)}
+  .search-type-inner strong::before{content:"";width:13px;height:13px;border:1.5px solid var(--border-strong);border-radius:50%;flex-shrink:0}
+  .search-type-card input:checked + .search-type-inner strong::before{border-color:var(--primary);border-width:4px}
+  .search-type-inner small{display:block;margin:3px 0 0 21px;font-size:12.5px;color:var(--muted);line-height:1.45}
+  .example-group-label{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted-2);margin:14px 0 6px}
+  #frag_suggest{display:none;margin-top:12px}
+  #frag_suggest.show{display:block}
+  .side-panel .lbl{margin-top:2px}
+</style>
+{% endblock %}
+
+{% block content %}
+{% set active_mode = search_type|default('compound', true) %}
+<div class="hero">
+  <h1>From structure to <span class="accent">clear insight</span>.</h1>
+  <p>Draw or enter a molecule to see its properties, ADMET estimate, and the library compounds that resemble or contain it.</p>
+</div>
+
+{% if error %}
+<div class="alert alert-error" role="alert"><div><strong>Check the input.</strong> {{ error }}</div></div>
+{% endif %}
+
+<!-- ============ 1. INPUT (editor LEFT + search options RIGHT) ============ -->
+<section class="card card-pad-lg" id="input" aria-label="Molecule input">
+  <h2>Molecule input</h2>
+  <div class="hint">Draw on the left or enter a SMILES or name on the right. A new drawing takes precedence over the text box.</div>
+  <form id="mainForm" method="POST" action="/">
+    <div class="input-grid">
+      <div>
+        <label class="lbl" for="ketcher_frame">Structure editor</label>
+        <div id="ketcher_wrap">
+          <div id="ketcher_loader" class="plot-skeleton" style="height:420px"><div>Loading editor…</div></div>
+          <iframe id="ketcher_frame" title="Ketcher molecule editor" src="{{ url_for('static', filename='ketcher/index.html') }}" style="display:none" aria-label="Ketcher molecule drawing editor"></iframe>
+        </div>
+        <div id="ketcher_fallback" class="alert alert-info mt" style="display:none;margin-bottom:0"><div>The drawing editor could not start. The SMILES field below still works on its own.</div></div>
+        <div class="example-group-label">Compound examples <span class="muted" style="font-weight:400;text-transform:none;letter-spacing:0">— library members with close analogs</span></div>
+        <div class="editor-toolbar" id="compound_examples" style="margin-top:0">
+          <button type="button" class="chip-btn" id="clear_editor">Clear</button>
+          <button type="button" class="chip-btn" title="URDL 16e — 349 close analogs in the library" data-fill-smiles="CC(N(C(C(NC1CCCCC1)=O)c1ccccc1)c1ccccc1)=O" data-mode="compound">Benzamide scaffold</button>
+          <button type="button" class="chip-btn" title="URDL 7 — 313 close analogs in the library" data-fill-smiles="CCCCN(C(C(NC1CCCCC1)=O)c1ccccc1)C(c1ccccc1)=O" data-mode="compound">N-Benzyl urea</button>
+          <button type="button" class="chip-btn" title="URDL 2k — 209 close analogs in the library" data-fill-smiles="Cc(cc1)ccc1C(/C=C/C(N(C(C(NC1CCCCC1)=O)c(cc1)ccc1Cl)c1ccccc1)=O)=O" data-mode="compound">Chlorophenyl acrylamide</button>
+          <button type="button" class="chip-btn" title="URDL 5g — 167 close analogs in the library" data-fill-smiles="O=C(C(c(cc1)ccc1Cl)N(Cc1ccccc1)N(C(c1c2cccc1)=O)C2=O)NC1CCCCC1" data-mode="compound">Phthalimide series</button>
+          <button type="button" class="chip-btn" title="URDL 5a — 120 close analogs in the library" data-fill-smiles="CC(C)(C)NC(C(c1c[nH]c2c1cccc2)N(Cc(cc1)ccc1OC)C(C#CC)=O)=O" data-mode="compound">Indole series</button>
+        </div>
+        <div class="example-group-label">Fragment examples</div>
+        <div class="editor-toolbar" id="fragment_examples" style="margin-top:0">
+          <button type="button" class="chip-btn" data-fill-smiles="c1ccccc1" data-mode="substructure">Benzene ring</button>
+          <button type="button" class="chip-btn" data-fill-smiles="CC(=O)O" data-mode="substructure">Carboxylic acid</button>
+          <button type="button" class="chip-btn" data-fill-smiles="Nc1ccccc1" data-mode="substructure">Aniline</button>
+          <button type="button" class="chip-btn" data-fill-smiles="c1ccncc1" data-mode="substructure">Pyridine</button>
+          <button type="button" class="chip-btn" data-fill-smiles="CC(=O)N" data-mode="substructure">Amide</button>
+        </div>
+      </div>
+      <aside class="side-panel" aria-label="Search options">
+        <label class="lbl">Search type</label>
+        <div class="search-type-toggle" role="radiogroup" aria-label="Search type">
+          <label class="search-type-card">
+            <input type="radio" name="search_type" value="compound" {% if active_mode != 'substructure' %}checked{% endif %}>
+            <span class="search-type-inner">
+              <strong>Compound search</strong>
+              <small>Properties, Lipinski, ADMET, and similar analogs.</small>
+            </span>
+          </label>
+          <label class="search-type-card">
+            <input type="radio" name="search_type" value="substructure" {% if active_mode == 'substructure' %}checked{% endif %}>
+            <span class="search-type-inner">
+              <strong>Substructure search</strong>
+              <small>Library compounds that contain your fragment.</small>
+            </span>
+          </label>
+        </div>
+        <div id="frag_suggest" class="alert alert-info" role="status"><div>This looks like a small fragment. <strong>Substructure search</strong> usually returns more useful matches. <button type="button" class="chip-btn" id="frag_suggest_btn" style="margin-left:6px">Switch</button></div></div>
+
+        <div style="margin-top:14px">
+          <label class="lbl" for="smiles_input">SMILES or name <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted-2)">— e.g. benzene, URDL 16e</span></label>
+          <input type="text" id="smiles_input" name="smiles" placeholder="CC(=O)Oc1ccccc1C(=O)O" value="{{ smiles|default('') }}" autocomplete="off" spellcheck="false">
+          <div class="small muted" style="margin-top:6px" id="smiles_hint">Compound mode expects a complete molecule.</div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" style="margin-top:16px"><span class="spin"></span><span id="submit_label">Analyze compound</span></button>
+        <div class="small muted" style="margin-top:8px">Open any result to see its full property table.</div>
+      </aside>
+    </div>
+  </form>
+</section>
+
+<!-- Results live here on the same page (one branch per search type — never both) -->
+<div id="results">
+{% if name_results|default([]) %}
+<!-- ============ NAME SEARCH RESULTS (lab code / common / IUPAC / journal) ============ -->
+<section class="card mt" aria-label="Name search overview">
+  <div class="section-title">Name search · “{{ name_query }}”</div>
+  <p class="muted" style="margin-bottom:0">{{ name_total }} librar{{ 'y' if name_total == 1 else 'ies' }} entr{{ 'y' if name_total == 1 else 'ies' }} match this name — showing the top {{ name_results|length }}. Matching covers common names, synonyms, IUPAC names, source-paper names, lab codes, chemical classes, and journals.</p>
+</section>
+<div class="section-title" id="name_matches">Matching compounds ({{ name_results|length }})</div>
+<div class="comp-grid">
+  {% for m in name_results %}
+  <article class="comp-card" data-frag-row data-name="{{ m.name }}" data-smiles="{{ m.smiles }}" data-mw="{{ m.molecular_weight }}" data-sol="{{ m.solubility or "" }}" data-sol-est="{{ m.solubility_estimate or "" }}" data-journal="{{ m.journal|e }}" data-doi="{{ m.doi|e }}">
+    <div class="comp-top">
+      {% if m.structure_image %}
+      <a class="comp-thumb" href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open {{ m.name }} details in a new tab"><img src="data:image/png;base64,{{ m.structure_image }}" alt="{{ m.name }} structure" loading="lazy"></a>
+      {% else %}
+      <div class="comp-thumb" style="width:84px;height:84px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--muted-2)">N/A</div>
+      {% endif %}
+      <div class="comp-body">
+        <div class="comp-kicker">
+          <span class="badge badge-green">{{ m.match_kind }}</span>
+          {% if m.year %}<span>{{ m.year }}</span>{% endif %}
+        </div>
+        <h3><a href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open full property table in a new tab">{{ m.title|default(m.name) }}</a></h3>
+        <p class="comp-sub">{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %}{{ m.chemotype }}{% endif %}{% if m.journal %}{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %} · {% endif %}{{ m.journal|truncate(44) }}{% endif %}</p>
+      </div>
+    </div>
+    <div class="comp-facts">
+      <span><b>MW</b> {{ m.molecular_weight }}</span>
+      <span><b>Solubility</b> {{ m.solubility_estimate or m.solubility or '—' }}</span>
+      <span><b>Year</b> {{ m.year or '—' }}</span>
+      <span><b>Source</b> URDL{% if m.original_id %} {{ m.original_id }}{% endif %}</span>
+    </div>
+    <div class="comp-foot">
+      <a class="link-arrow" href="/compound/{{ m.id }}" target="_blank" rel="noopener">Details →</a>
+      <button type="button" class="link-btn" data-research="{{ m.smiles }}" data-mode="compound">Analyze</button>
+      {% if m.doi %}<a class="doi" href="{{ m.doi|clean_doi }}" target="_blank" rel="noopener" title="{{ m.doi|clean_doi }}">DOI</a>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<div class="row mt">
+  <button type="button" class="chip-btn" id="export_frag_csv">Export name matches as CSV</button>
+</div>
+{% elif has_query and active_mode == 'compound' %}
+<!-- ============ COMPOUND SEARCH RESULTS ============ -->
+<section class="card mt" aria-label="Query overview">
+  <div class="result-head">
+    {% if query_structure %}
+    <div class="structure-frame"><img src="data:image/png;base64,{{ query_structure }}" alt="Query molecule structure"></div>
+    {% endif %}
+    <div style="flex:1;min-width:280px">
+      <div class="section-title">Compound search</div>
+      {% if name_note %}<div class="alert alert-info" style="margin-bottom:10px">{{ name_note }}. You can also type SMILES directly.</div>{% endif %}
+      <div class="smiles-box"><code>{{ query_smiles }}</code><button class="copy-btn" data-copy="{{ query_smiles }}">Copy</button></div>
+      <div class="query-summary">
+        <span><b>Formula</b> {{ query_properties.molecular_formula }}</span>
+        <span><b>MW</b> {{ query_properties.molecular_weight }} g/mol</span>
+        <span><b>LogP</b> {{ query_properties.logp }}</span>
+        <span><b>Lipinski</b>
+          {% if query_properties.lipinski_pass %}<span class="badge badge-green">Pass</span>
+          {% else %}<span class="badge badge-red">Fail · {{ query_properties.lipinski_violations }}</span>{% endif %}
+        </span>
+        <span><b>Solubility</b> {{ query_properties.solubility_estimate }}</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-title" id="properties">Properties &amp; drug-likeness</div>
+<div class="grid-4">
+  <div class="metric"><small>Molecular weight</small><div class="v">{{ query_properties.molecular_weight }} <span style="font-size:13px;font-weight:500;color:var(--muted)">g/mol</span></div><div class="s">{{ query_properties.molecular_formula }} · {{ query_properties.heavy_atom_count }} heavy atoms</div></div>
+  <div class="metric"><small>LogP</small><div class="v">{{ query_properties.logp }}</div><div class="s">{% if query_properties.logp > 5 %}Too lipophilic{% elif query_properties.logp < 0 %}Hydrophilic{% else %}Balanced{% endif %} · optimal 1–3</div></div>
+  <div class="metric"><small>TPSA</small><div class="v">{{ query_properties.tpsa }} Å²</div><div class="s">{% if query_properties.tpsa > 140 %}Poor permeability{% elif query_properties.tpsa > 90 %}Limited BBB{% else %}Good permeability{% endif %}</div></div>
+  <div class="metric"><small>Fraction Csp³</small><div class="v">{{ query_properties.fraction_csp3 }}</div><div class="s">HBD {{ query_properties.hbd }} · HBA {{ query_properties.hba }} · Rot {{ query_properties.rotatable_bonds }} · Rings {{ query_properties.ring_count }}</div></div>
+</div>
+
+<div class="card mt">
+  <h2>Lipinski Rule of Five</h2>
+  <div class="hint">Oral drug-likeness — up to one violation is generally acceptable.</div>
+  <ul class="check-list">
+    <li><span class="dot {{ 'ok' if query_properties.molecular_weight <= 500 else 'bad' }}">{{ '✓' if query_properties.molecular_weight <= 500 else '✕' }}</span><span>MW {{ query_properties.molecular_weight }} ≤ 500</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.logp <= 5 else 'bad' }}">{{ '✓' if query_properties.logp <= 5 else '✕' }}</span><span>LogP {{ query_properties.logp }} ≤ 5</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.hbd <= 5 else 'bad' }}">{{ '✓' if query_properties.hbd <= 5 else '✕' }}</span><span>HBD {{ query_properties.hbd }} ≤ 5</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.hba <= 10 else 'bad' }}">{{ '✓' if query_properties.hba <= 10 else '✕' }}</span><span>HBA {{ query_properties.hba }} ≤ 10</span></li>
+  </ul>
+</div>
+
+<div class="section-title" id="admet">ADMET estimate</div>
+<div class="risk-grid">
+  <div class="risk">
+    <h4>Blood–brain barrier</h4>
+    <div class="level"><span class="badge {{ 'badge-red' if query_predictions.bbb_permeability=='Low' else 'badge-amber' }}">{{ query_predictions.bbb_permeability }} penetration</span></div>
+    <p>{{ query_predictions.bbb_reason }}.</p>
+  </div>
+  <div class="risk">
+    <h4>CYP inhibition risk</h4>
+    <div class="level"><span class="badge {{ 'badge-amber' if query_predictions.cyp_inhibition_risk=='Possible' else 'badge-green' }}">{{ query_predictions.cyp_inhibition_risk }}</span></div>
+    <p>{{ query_predictions.cyp_reason }}.</p>
+  </div>
+</div>
+<div class="alert alert-warn mt"><div>Heuristics miss many mechanisms. Treat <em>Low</em> as “no alert found”, not “proven safe”. Educational use only.</div></div>
+
+{% if results|default([]) %}
+<div class="section-title" id="similar">Similar compounds · Tanimoto ≥ {{ threshold|default(0.4) }} (top {{ results|default([])|length }})</div>
+<div class="comp-grid">
+  {% for r in results %}
+  <article class="comp-card" data-comp-row data-name="{{ r.name }}" data-sim="{{ r.similarity }}" data-smiles="{{ r.smiles }}" data-mw="{{ r.molecular_weight }}" data-sol="{{ r.solubility or "" }}" data-sol-est="{{ r.solubility_estimate or "" }}" data-journal="{{ r.journal|e }}" data-doi="{{ r.doi|e }}">
+    <div class="comp-top">
+      {% if r.structure_image %}
+      <a class="comp-thumb" href="/compound/{{ r.id }}" target="_blank" rel="noopener" title="Open {{ r.name }} details in a new tab"><img src="data:image/png;base64,{{ r.structure_image }}" alt="{{ r.name }} structure" loading="lazy"></a>
+      {% else %}
+      <div class="comp-thumb" style="width:84px;height:84px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--muted-2)">N/A</div>
+      {% endif %}
+      <div class="comp-body">
+        <div class="comp-kicker">
+          <span class="sim">{{ r.similarity }}</span>
+          <span>{% if r.similarity >= 0.9 %}near-identical{% elif r.similarity >= 0.75 %}close analog{% else %}scaffold hop{% endif %}</span>
+        </div>
+        <h3><a href="/compound/{{ r.id }}" target="_blank" rel="noopener" title="Open full property table in a new tab">{{ r.title|default(r.name) }}</a></h3>
+        <p class="comp-sub">{% if r.chemotype and (r.title|default(''))|lower != r.chemotype|lower %}{{ r.chemotype }}{% endif %}{% if r.journal %}{% if r.chemotype and (r.title|default(''))|lower != r.chemotype|lower %} · {% endif %}{{ r.journal|truncate(40) }}{% endif %}</p>
+        <div class="sim-bar" aria-label="Similarity {{ r.similarity }}"><i style="width:{{ (r.similarity*100)|round }}%"></i></div>
+      </div>
+    </div>
+    <div class="comp-facts">
+      <span><b>MW</b> {{ r.molecular_weight }}</span>
+      <span><b>Solubility</b> {{ r.solubility_estimate or r.solubility or '—' }}</span>
+      <span><b>Year</b> {{ r.year or '—' }}</span>
+      <span><b>Source</b> URDL{% if r.original_id %} {{ r.original_id }}{% endif %}</span>
+    </div>
+    <div class="comp-foot">
+      <a class="link-arrow" href="/compound/{{ r.id }}" target="_blank" rel="noopener">Details →</a>
+      <button type="button" class="link-btn" data-research="{{ r.smiles }}" data-mode="compound">Analyze</button>
+      {% if r.doi %}<a class="doi" href="{{ r.doi|clean_doi }}" target="_blank" rel="noopener" title="{{ r.doi|clean_doi }}">DOI</a>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<div class="row mt">
+  <button type="button" class="chip-btn" id="export_csv">Export analogs as CSV</button>
+  <a class="chip-btn" href="/?search_type=substructure&smiles={{ query_smiles|urlencode }}#input" title="Search this as a fragment instead">Search as a fragment</a>
+</div>
+{% else %}
+{% if fragment_fallback|default([]) %}
+<div class="section-title" id="similar">Containing molecules ({{ fragment_fallback|length }})</div>
+<div class="alert alert-info"><div><strong>This looks like a fragment, not a full drug.</strong> Similarity to full drugs is near zero for small pieces, so the library molecules that contain it are shown instead. For similarity-ranked analogs, open a compound example.</div></div>
+<div class="comp-grid">
+  {% for m in fragment_fallback %}
+  <article class="comp-card" data-frag-row data-name="{{ m.name }}" data-smiles="{{ m.smiles }}" data-mw="{{ m.molecular_weight }}" data-sol="{{ m.solubility or "" }}" data-sol-est="{{ m.solubility_estimate or "" }}" data-journal="{{ m.journal|e }}" data-doi="{{ m.doi|e }}">
+    <div class="comp-top">
+      {% if m.structure_image %}
+      <a class="comp-thumb" href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open {{ m.name }} details in a new tab"><img src="data:image/png;base64,{{ m.structure_image }}" alt="{{ m.name }} structure with fragment highlighted" loading="lazy"></a>
+      {% else %}
+      <div class="comp-thumb" style="width:84px;height:84px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--muted-2)">N/A</div>
+      {% endif %}
+      <div class="comp-body">
+        <div class="comp-kicker">
+          <span class="badge badge-green">Contains fragment · {{ m.match_atoms }} atoms</span>
+          {% if m.year %}<span>{{ m.year }}</span>{% endif %}
+        </div>
+        <h3><a href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open full property table in a new tab">{{ m.title|default(m.name) }}</a></h3>
+        <p class="comp-sub">{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %}{{ m.chemotype }}{% endif %}{% if m.journal %}{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %} · {% endif %}{{ m.journal|truncate(40) }}{% endif %}</p>
+      </div>
+    </div>
+    <div class="comp-facts">
+      <span><b>MW</b> {{ m.molecular_weight }}</span>
+      <span><b>Solubility</b> {{ m.solubility_estimate or m.solubility or '—' }}</span>
+      <span><b>Source</b> URDL{% if m.original_id %} {{ m.original_id }}{% endif %}</span>
+    </div>
+    <div class="comp-foot">
+      <a class="link-arrow" href="/compound/{{ m.id }}" target="_blank" rel="noopener">Details →</a>
+      <button type="button" class="link-btn" data-research="{{ m.smiles }}" data-mode="compound">Analyze</button>
+      {% if m.doi %}<a class="doi" href="{{ m.doi|clean_doi }}" target="_blank" rel="noopener" title="{{ m.doi|clean_doi }}">DOI</a>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<div class="row mt">
+  <button type="button" class="chip-btn" id="export_frag_csv">Export matches as CSV</button>
+  <a class="chip-btn" href="/?search_type=substructure&smiles={{ query_smiles|urlencode }}#input" title="Open in fragment mode">Open in fragment search</a>
+</div>
+{% else %}
+<div class="card"><h2>No close analogs found</h2><p class="muted">No library compound reaches Tanimoto ≥ {{ threshold|default(0.4) }} for this query — properties and ADMET above are still valid. {% if is_fragment_like|default(false) %}This looks like a <strong>fragment</strong>: switch to <strong>Substructure search</strong> to find containing molecules.{% else %}Try a <strong>compound example</strong> above, such as the benzamide scaffold.{% endif %}</p></div>
+{% endif %}
+{% endif %}
+
+{% elif has_query and active_mode == 'substructure' %}
+<!-- ============ SUBSTRUCTURE SEARCH RESULTS ============ -->
+<section class="card mt" aria-label="Fragment overview">
+  <div class="result-head">
+    {% if query_structure %}
+    <div class="structure-frame"><img src="data:image/png;base64,{{ query_structure }}" alt="Query fragment structure"></div>
+    {% endif %}
+    <div style="flex:1;min-width:280px">
+      <div class="section-title">Substructure search</div>
+      {% if name_note %}<div class="alert alert-info" style="margin-bottom:10px">{{ name_note }}. You can also type SMILES directly.</div>{% endif %}
+      <div class="smiles-box"><code>{{ query_smiles }}</code><button class="copy-btn" data-copy="{{ query_smiles }}">Copy</button></div>
+      <div class="query-summary">
+        <span><b>Formula</b> {{ query_properties.molecular_formula }}</span>
+        <span><b>MW</b> {{ query_properties.molecular_weight }} g/mol</span>
+        <span><b>Heavy atoms</b> {{ query_properties.heavy_atom_count }}</span>
+        <span><b>Matches</b> {{ substructure_matches|default([])|length }} containing molecule{{ 's' if substructure_matches|default([])|length != 1 }}</span>
+      </div>
+      <p class="small muted" style="margin-top:10px">Exact match: every compound below contains this fragment, highlighted in blue. Use compound search for similarity-ranked analogs.</p>
+    </div>
+  </div>
+</section>
+
+<div class="section-title" id="properties">Fragment properties &amp; drug-likeness</div>
+<div class="grid-4">
+  <div class="metric"><small>Molecular weight</small><div class="v">{{ query_properties.molecular_weight }} <span style="font-size:13px;font-weight:500;color:var(--muted)">g/mol</span></div><div class="s">{{ query_properties.molecular_formula }} · {{ query_properties.heavy_atom_count }} heavy atoms</div></div>
+  <div class="metric"><small>LogP</small><div class="v">{{ query_properties.logp }}</div><div class="s">{% if query_properties.logp > 5 %}Too lipophilic{% elif query_properties.logp < 0 %}Hydrophilic{% else %}Balanced{% endif %} · optimal 1–3</div></div>
+  <div class="metric"><small>TPSA</small><div class="v">{{ query_properties.tpsa }} Å²</div><div class="s">{% if query_properties.tpsa > 140 %}Poor permeability{% elif query_properties.tpsa > 90 %}Limited BBB{% else %}Good permeability{% endif %}</div></div>
+  <div class="metric"><small>Fraction Csp³</small><div class="v">{{ query_properties.fraction_csp3 }}</div><div class="s">HBD {{ query_properties.hbd }} · HBA {{ query_properties.hba }} · Rot {{ query_properties.rotatable_bonds }} · Rings {{ query_properties.ring_count }}</div></div>
+</div>
+
+<div class="card mt">
+  <h2>Lipinski Rule of Five</h2>
+  <div class="hint">Oral drug-likeness — up to one violation is generally acceptable. Computed for the fragment itself.</div>
+  <ul class="check-list">
+    <li><span class="dot {{ 'ok' if query_properties.molecular_weight <= 500 else 'bad' }}">{{ '✓' if query_properties.molecular_weight <= 500 else '✕' }}</span><span>MW {{ query_properties.molecular_weight }} ≤ 500</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.logp <= 5 else 'bad' }}">{{ '✓' if query_properties.logp <= 5 else '✕' }}</span><span>LogP {{ query_properties.logp }} ≤ 5</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.hbd <= 5 else 'bad' }}">{{ '✓' if query_properties.hbd <= 5 else '✕' }}</span><span>HBD {{ query_properties.hbd }} ≤ 5</span></li>
+    <li><span class="dot {{ 'ok' if query_properties.hba <= 10 else 'bad' }}">{{ '✓' if query_properties.hba <= 10 else '✕' }}</span><span>HBA {{ query_properties.hba }} ≤ 10</span></li>
+  </ul>
+</div>
+
+<div class="section-title" id="admet">ADMET estimate</div>
+<div class="risk-grid">
+  <div class="risk">
+    <h4>Blood–brain barrier</h4>
+    <div class="level"><span class="badge {{ 'badge-red' if query_predictions.bbb_permeability=='Low' else 'badge-amber' }}">{{ query_predictions.bbb_permeability }} penetration</span></div>
+    <p>{{ query_predictions.bbb_reason }}.</p>
+  </div>
+  <div class="risk">
+    <h4>CYP inhibition risk</h4>
+    <div class="level"><span class="badge {{ 'badge-amber' if query_predictions.cyp_inhibition_risk=='Possible' else 'badge-green' }}">{{ query_predictions.cyp_inhibition_risk }}</span></div>
+    <p>{{ query_predictions.cyp_reason }}.</p>
+  </div>
+</div>
+<div class="alert alert-warn mt"><div>Heuristics miss many mechanisms. Treat <em>Low</em> as “no alert found”, not “proven safe”. These are the fragment's descriptors — open a matching molecule for its own full property table. Educational use only.</div></div>
+
+<div class="section-title" id="substructure">Contains your fragment · exact substructure matches ({{ substructure_matches|default([])|length }})</div>
+{% if substructure_matches|default([]) %}
+<div class="hint" style="margin-bottom:10px">Every compound below contains your drawn fragment, highlighted in blue on each structure.</div>
+<div class="comp-grid">
+  {% for m in substructure_matches %}
+  <article class="comp-card" data-frag-row data-name="{{ m.name }}" data-smiles="{{ m.smiles }}" data-mw="{{ m.molecular_weight }}" data-sol="{{ m.solubility or "" }}" data-sol-est="{{ m.solubility_estimate or "" }}" data-journal="{{ m.journal|e }}" data-doi="{{ m.doi|e }}">
+    <div class="comp-top">
+      {% if m.structure_image %}
+      <a class="comp-thumb" href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open {{ m.name }} details in a new tab"><img src="data:image/png;base64,{{ m.structure_image }}" alt="{{ m.name }} structure with fragment highlighted" loading="lazy"></a>
+      {% else %}
+      <div class="comp-thumb" style="width:84px;height:84px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--muted-2)">N/A</div>
+      {% endif %}
+      <div class="comp-body">
+        <div class="comp-kicker">
+          <span class="badge badge-green">Contains fragment · {{ m.match_atoms }} atoms</span>
+          {% if m.year %}<span>{{ m.year }}</span>{% endif %}
+        </div>
+        <h3><a href="/compound/{{ m.id }}" target="_blank" rel="noopener" title="Open full property table in a new tab">{{ m.title|default(m.name) }}</a></h3>
+        <p class="comp-sub">{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %}{{ m.chemotype }}{% endif %}{% if m.journal %}{% if m.chemotype and (m.title|default(''))|lower != m.chemotype|lower %} · {% endif %}{{ m.journal|truncate(40) }}{% endif %}</p>
+      </div>
+    </div>
+    <div class="comp-facts">
+      <span><b>MW</b> {{ m.molecular_weight }}</span>
+      <span><b>Solubility</b> {{ m.solubility_estimate or m.solubility or '—' }}</span>
+      <span><b>Source</b> URDL{% if m.original_id %} {{ m.original_id }}{% endif %}</span>
+    </div>
+    <div class="comp-foot">
+      <a class="link-arrow" href="/compound/{{ m.id }}" target="_blank" rel="noopener">Details →</a>
+      <button type="button" class="link-btn" data-research="{{ m.smiles }}" data-mode="compound">Analyze</button>
+      {% if m.doi %}<a class="doi" href="{{ m.doi|clean_doi }}" target="_blank" rel="noopener" title="{{ m.doi|clean_doi }}">DOI</a>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<div class="row mt">
+  <button type="button" class="chip-btn" id="export_frag_csv">Export matches as CSV</button>
+  <a class="chip-btn" href="/?search_type=compound&smiles={{ query_smiles|urlencode }}#input" title="Analyze this fragment as a full compound">Analyze as a compound</a>
+</div>
+{% else %}
+<div class="card"><h2>No exact fragment matches</h2><p class="muted">No library compound contains this exact fragment. Try a smaller piece such as <strong>benzene</strong> (<code>c1ccccc1</code>), or switch to compound search for similarity-ranked analogs.</p></div>
+{% endif %}
+
+{% else %}
+<!-- Empty state: explain the two separate searches -->
+<div class="card mt" aria-label="What happens after analysis">
+  <h2>Results appear here</h2>
+  <div class="hint">Choose a search type, then draw or enter a molecule. The two searches are independent and never mix results.</div>
+  <div class="grid-4">
+    <div class="stat"><small>Compound</small><strong>Properties</strong><span>MW, LogP, TPSA</span></div>
+    <div class="stat"><small>Compound</small><strong>Analogs</strong><span>Tanimoto · Morgan r=2</span></div>
+    <div class="stat"><small>Compound</small><strong>ADMET</strong><span>BBB · CYP</span></div>
+    <div class="stat"><small>Fragment</small><strong>Containment</strong><span>Exact match · highlighted</span></div>
+  </div>
+</div>
+{% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  window._initialSmiles = {{ smiles|default('')|tojson }};
+  window._hasQuery = {{ 'true' if has_query else 'false' }};
+  window._searchType = {{ search_type|default('compound', true)|tojson }};
+  window._ketcherReady = false;
+  // Set to true by "Clear both" so a (re)loading editor does NOT
+  // re-inject the previous query's SMILES back onto the canvas.
+  window._suppressRestore = false;
+  // SMILES of the structure this page placed on the canvas automatically
+  // (query restore / example button). If the canvas still holds exactly that
+  // structure at submit time, the user has NOT drawn anything new, so typed
+  // text must win instead of being silently overridden by the restored query.
+  window._canvasBaseline = '';
+  window._canvasSetToken = 0;
+  function _ketcherFrame() { return document.getElementById('ketcher_frame'); }
+  function _ketcherApi() {
+    try {
+      var f = _ketcherFrame();
+      return (f && f.contentWindow && f.contentWindow.ketcher) || null;
+    } catch (e) { return null; }
+  }
+  function _showKetcherFallback(show) {
+    var fb = document.getElementById('ketcher_fallback');
+    if (fb) fb.style.display = show ? 'flex' : 'none';
+  }
+  function _onKetcherReady() {
+    if (window._ketcherReady) return;
+    window._ketcherReady = true;
+    var f = _ketcherFrame();
+    if (f) f.style.display = 'block';
+    var l = document.getElementById('ketcher_loader');
+    if (l) l.style.display = 'none';
+    _showKetcherFallback(false);
+    // "Clear both" sets _suppressRestore so a reloaded/ready editor stays blank.
+    if (window._suppressRestore) {
+      window._suppressRestore = false;
+      window._pendingMolecule = null;
+      window._canvasBaseline = '';
+      window._canvasSetToken++;
+      return;
+    }
+    var pend = window._pendingMolecule || window._initialSmiles;
+    window._pendingMolecule = null;
+    if (pend) {
+      Promise.resolve(window.KetcherBridge.setMolecule(pend)).catch(function () {});
+    }
+  }
+  async function _ketcherGetSmiles() {
+    var k = _ketcherApi();
+    if (!k) return '';
+    try { return (await Promise.resolve(k.getSmiles())) || ''; }
+    catch (e) { return ''; }
+  }
+  async function _ketcherClear() {
+    // Truly blank the canvas. Ketcher has no single documented clear call
+    // across versions, so try the known strategies in order AND VERIFY each
+    // one: a call that silently does nothing must not be reported as
+    // success (otherwise the old molecule silently stays on the canvas).
+    var k = _ketcherApi();
+    if (!k) return false;
+    window._canvasBaseline = '';
+    window._canvasSetToken++;
+    var emptyMol = '\n  Ketcher\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n';
+    var attempts = [
+      function () { return (k.editor && typeof k.editor.clear === 'function') ? k.editor.clear() : null; },
+      function () { return (typeof k.setMolecule === 'function') ? k.setMolecule('') : null; },
+      function () { return (typeof k.setMolecule === 'function') ? k.setMolecule(emptyMol) : null; }
+    ];
+    for (var i = 0; i < attempts.length; i++) {
+      var r = null;
+      try { r = attempts[i](); } catch (e) { r = null; }
+      if (r === null || r === undefined) continue;
+      try { await Promise.resolve(r); } catch (e) { continue; }
+      var left = '';
+      try { left = ((await Promise.resolve(k.getSmiles())) || '').trim(); } catch (e) { left = ''; }
+      if (!left) return true;   // canvas really is empty now
+    }
+    return false;               // caller falls back to reloading the editor
+  }
+  var _setChain = Promise.resolve();
+  // setMolecule() can resolve before the editor has repainted, so read the
+  // structure back a few times until it appears, then remember it as the
+  // baseline. A token prevents a slow older read from overwriting a newer one.
+  function _readSmilesWithTimeout(ms) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; resolve(''); } }, ms);
+      try {
+        var k = _ketcherApi();
+        Promise.resolve(k ? k.getSmiles() : '').then(function (v) {
+          if (!done) { done = true; clearTimeout(timer); resolve((v || '').trim()); }
+        }, function () {
+          if (!done) { done = true; clearTimeout(timer); resolve(''); }
+        });
+      } catch (e) {
+        if (!done) { done = true; clearTimeout(timer); resolve(''); }
+      }
+    });
+  }
+  function _rememberBaseline(token, tries) {
+    if (token !== window._canvasSetToken) return;
+    _readSmilesWithTimeout(800).then(function (out) {
+      if (token !== window._canvasSetToken) return;
+      if (out) { window._canvasBaseline = out; return; }
+      // getSmiles() can hang/reject right after setMolecule(); retry until the
+      // editor has actually repainted.
+      if (tries < 30) setTimeout(function () { _rememberBaseline(token, tries + 1); }, 150);
+    });
+  }
+  async function _ketcherSetMolecule(s) {
+    var k = _ketcherApi();
+    if (!k || !s) return false;
+    _setChain = _setChain.then(function () { return Promise.resolve(k.setMolecule(s)); })
+      .then(function () {
+        // Remember what we just placed so the submit handler can tell a
+        // user-drawn structure apart from an auto-restored query.
+        window._canvasBaseline = '';
+        _rememberBaseline(++window._canvasSetToken, 0);
+        return true;
+      }, function () { return false; });
+    return _setChain;
+  }
+  window.KetcherBridge = {
+    isReady: function () { return !!_ketcherApi(); },
+    getSmiles: _ketcherGetSmiles,
+    setMolecule: _ketcherSetMolecule,
+    clear: _ketcherClear
+  };
+  window.addEventListener('message', function (ev) {
+    var f = _ketcherFrame();
+    if (!(f && ev.source === f.contentWindow && ev.data)) return;
+    if (ev.data.type === 'ketcher-ready') _onKetcherReady();
+    else if (ev.data.type === 'ketcher-error') {
+      var fb = document.getElementById('ketcher_fallback');
+      if (fb) {
+        fb.style.display = 'flex';
+        fb.querySelector('div').textContent = 'Drawing editor reported a problem (' + ev.data.message + ') — the SMILES box below works on its own.';
+      }
+    }
+  });
+  (function () {
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      if (_ketcherApi()) { clearInterval(timer); _onKetcherReady(); }
+      else if (tries > 50) { clearInterval(timer); _showKetcherFallback(true); }
+    }, 500);
+  })();
+  // Search-type toggle: update hint + submit label live + fragment auto-suggest
+  (function () {
+    var label = document.getElementById('submit_label');
+    var hint = document.getElementById('smiles_hint');
+    var input = document.getElementById('smiles_input');
+    var banner = document.getElementById('frag_suggest');
+    var bannerBtn = document.getElementById('frag_suggest_btn');
+    var KNOWN_FRAGS = ['c1ccccc1', 'c1ccncc1', 'cc(=o)o', 'cc(=o)n', 'nc1ccccc1',
+      'benzene', 'bengene', 'pyridine', 'aniline', 'amide'];
+    function currentMode() {
+      var c = document.querySelector('input[name="search_type"]:checked');
+      return c ? c.value : 'compound';
+    }
+    function looksLikeFragment(s) {
+      s = (s || '').trim().toLowerCase();
+      if (!s) return false;
+      if (KNOWN_FRAGS.indexOf(s) !== -1) return true;
+      // short SMILES with no spaces are usually fragments (benzene = 8 chars)
+      if (s.indexOf(' ') === -1 && s.length <= 12 && /^[a-z0-9\(\)=\#\-\+\[\]@\/\\%.]+$/i.test(s)) return true;
+      return false;
+    }
+    function refresh() {
+      var m = currentMode();
+      window._searchType = m;
+      if (m === 'substructure') {
+        if (label) label.textContent = 'Find molecules containing this fragment';
+        if (hint) hint.textContent = 'Fragment mode: draw a small piece (e.g. benzene, c1ccccc1) or type its name to find library molecules that contain it.';
+      } else {
+        if (label) label.textContent = 'Analyze compound';
+        if (hint) hint.textContent = 'Compound mode: draw or paste a complete molecule, or type a name such as URDL 16e. Small fragments also show containing molecules.';
+      }
+      updateBanner();
+    }
+    function updateBanner() {
+      if (!banner || !input) return;
+      var show = (currentMode() === 'compound' && looksLikeFragment(input.value));
+      banner.classList.toggle('show', show);
+    }
+    document.querySelectorAll('input[name="search_type"]').forEach(function (r) {
+      r.addEventListener('change', refresh);
+    });
+    if (input) input.addEventListener('input', updateBanner);
+    if (bannerBtn) bannerBtn.addEventListener('click', function () {
+      var t = document.querySelector('input[name="search_type"][value="substructure"]');
+      if (t) { t.checked = true; refresh(); }
+      if (window.MIP && window.MIP.toast) window.MIP.toast('Switched to Fragment search');
+    });
+    refresh();
+    // Deep-link support: ?search_type=substructure pre-selects fragment mode
+    try {
+      var q = new URLSearchParams(location.search).get('search_type');
+      if (q === 'substructure' || q === 'compound') {
+        var target = document.querySelector('input[name="search_type"][value="' + q + '"]');
+        if (target && !target.checked) { target.checked = true; refresh(); }
+      }
+    } catch (e) {}
+  })();
+</script>
+{% endblock %}

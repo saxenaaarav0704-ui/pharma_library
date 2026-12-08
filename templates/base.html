@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Molecule Intelligence{% endblock %}</title>
+  <meta name="description" content="Draw or enter a molecule to analyze properties, find similar drugs and estimate ADMET liability.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%234f46e5'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white'>M</text></svg>">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a class="brand" href="/" aria-label="Home">
+        <span class="brand-mark">M</span>
+        <span class="brand-text"><strong>Molecule Intelligence</strong><span>Pharma library</span></span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#input">Input</a>
+        <a href="/compound#input" title="Compound search: properties, ADMET, analogs">Compound</a>
+        <a href="/substructure#input" title="Fragment search: which compounds contain this piece">Fragment</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Educational use only.</strong>
+        <span class="muted">Properties are RDKit calculations. ADMET labels are rule-based heuristics, not experimental data or medical advice. Similarity uses Morgan fingerprints (r=2, 2048-bit) and Tanimoto.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

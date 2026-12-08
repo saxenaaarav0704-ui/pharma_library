@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Local database backups / transient SQLite files
+*.bak*
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Tests and local QA scripts
+test_*.py
+tests/
+.pytest_cache/
+
+# Logs
+*.log
+logs/
+
+# Ketcher build dependencies (the built editor in static/ketcher IS committed)
+ketcher-app/node_modules/
+ketcher-app/.vite/
+
+# Secrets / local env
+.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: molecule-intelligence
+    runtime: python
+    # Always-on requires a paid instance. `free` sleeps after 15 minutes of no
+    # traffic and cold-starts on the next visit.
+    plan: 0.5c-512mb
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 120
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3

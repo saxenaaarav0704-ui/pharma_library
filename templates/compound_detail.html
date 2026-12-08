@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}{{ compound.name }} · Compound details{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+  <a href="/">← Back to search</a>
+  <a href="/?search_type=compound&smiles={{ compound.smiles|urlencode }}#input">Open in analyzer</a>
+  <a href="/compound/{{ compound.id }}/molfile" title="Download MDL Molfile (ChEBI-style structure download)">Download Molfile</a>
+</div>
+
+<section class="card card-pad-lg" aria-label="Compound overview">
+  <div class="result-head">
+    {% if structure %}
+    <div class="structure-frame"><img src="data:image/png;base64,{{ structure }}" alt="{{ compound.name }} structure" style="max-height:260px"></div>
+    {% endif %}
+    <div style="flex:1;min-width:280px">
+      <div class="section-title">#{{ compound.id }} · Library compound</div>
+      <h1 style="font-size:28px;letter-spacing:-.02em">{{ title|default(compound.name) }}</h1>
+      {% if definition %}
+      <p class="muted" style="margin:8px 0 0;font-size:14.5px;line-height:1.55">{{ definition }}</p>
+      {% endif %}
+      {% if synonyms|default([]) %}
+      <p class="small" style="margin:8px 0 0"><span class="muted">Also known as</span>
+        {% for s in synonyms[:8] %}<span class="badge badge-gray" style="margin:2px 4px 2px 0" title="PubChem synonym">{{ s }}</span>{% endfor %}{% if synonyms|length > 8 %}<span class="small muted">+{{ synonyms|length - 8 }} more</span>{% endif %}
+      </p>
+      {% endif %}
+      {% if compound.iupac_name %}
+      <p class="small muted" style="margin:6px 0 0;word-break:break-word" title="{{ compound.iupac_name }}">IUPAC: {{ compound.iupac_name }} <button class="copy-btn on-light" data-copy="{{ compound.iupac_name }}">Copy</button></p>
+      {% else %}
+      <p class="small muted" style="margin:6px 0 0">IUPAC: <em>no PubChem record — novel compound (use the InChIKey as the systematic identifier)</em></p>
+      {% endif %}
+      <div class="smiles-box mt"><code>{{ compound.smiles }}</code><button class="copy-btn" data-copy="{{ compound.smiles }}">Copy</button></div>
+      <div class="query-summary">
+        {% if props %}
+        <span><b>Lipinski</b>
+          {% if props.lipinski_pass %}<span class="badge badge-green">Pass</span>
+          {% else %}<span class="badge badge-red">Fail · {{ props.lipinski_violations }}</span>{% endif %}
+        </span>
+        <span><b>Formula</b> {{ props.molecular_formula }}</span>
+        <span><b>MW</b> {{ props.molecular_weight }} g/mol</span>
+        <span><b>LogP</b> {{ props.logp }}</span>
+        {% endif %}
+        <span><b>Class</b> {{ compound.chemotype or compound.journal or '—' }}</span>
+        <span><b>Source</b> URDL{% if compound.original_id %} {{ compound.original_id }}{% endif %}</span>
+        {% if compound.year %}<span><b>Year</b> {{ compound.year }}{% if compound.volume %} · vol {{ compound.volume }}{% endif %}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="grid-2 mt">
+  <section class="card" aria-label="Properties table">
+    <h2>Properties</h2>
+    <div class="hint">RDKit-computed live from the stored SMILES, cross-checked with the database row.</div>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Property</th><th>Value</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td>Library accession</td><td><strong>{{ compound.name }}</strong></td><td>library.db</td></tr>
+          {% if designation and designation != compound.name and (not compound.common_name or designation != compound.common_name) %}
+          <tr><td>Source-paper name</td><td><strong>{{ designation }}</strong></td><td>URDL curation (citable designation)</td></tr>
+          {% endif %}
+          {% if compound.chemotype %}
+          <tr><td>Chemical class</td><td>{{ compound.chemotype }}<br>
+            {% if chemo_terms|default([]) %}<span class="small muted">Browse class: </span>{% for t in chemo_terms %}<a class="badge badge-gray" style="margin:2px 4px 2px 0;text-decoration:none" href="/?smiles={{ t|urlencode }}" title="Find every library compound with '{{ t }}'">{{ t }}</a>{% endfor %}{% endif %}</td><td>Computed from structure (chemotype vocabulary)</td></tr>
+          {% endif %}
+          {% if compound.common_name %}
+          <tr><td>Common name (PubChem Title)</td><td><strong>{{ compound.common_name }}</strong></td><td>PubChem PUG-REST (cached)</td></tr>
+          {% endif %}
+          {% if compound.iupac_name %}
+          <tr><td>IUPAC name</td><td><code style="word-break:normal;overflow-wrap:anywhere">{{ compound.iupac_name }}</code> <button class="copy-btn on-light" data-copy="{{ compound.iupac_name }}">Copy</button></td><td>PubChem PUG-REST IUPACName (cached; canonical isomeric SMILES query)</td></tr>
+          {% else %}
+          <tr><td>IUPAC name</td><td><em>None — no PubChem record for this novel structure.</em><br><span class="small muted">The InChI / InChIKey rows below are the correct systematic identifiers, generated live by RDKit from the stored SMILES.</span></td><td>PubChem lookup (no match)</td></tr>
+          {% endif %}
+          {% if synonyms|default([]) %}
+          <tr><td>Also known as</td><td>{{ synonyms|join('; ') }}</td><td>PubChem PUG-REST synonyms (cached)</td></tr>
+          {% endif %}
+          <tr><td>SMILES</td><td><code style="word-break:normal;overflow-wrap:anywhere">{{ compound.smiles }}</code></td><td>library.db (verified)</td></tr>
+          {% if inchikey %}
+          <tr><td>InChIKey</td><td><code style="word-break:normal;overflow-wrap:anywhere">{{ inchikey }}</code> <button class="copy-btn on-light" data-copy="{{ inchikey }}">Copy</button></td><td>RDKit MolToInchiKey — universal structure ID</td></tr>
+          {% endif %}
+          {% if inchi %}
+          <tr><td>InChI</td><td><code style="word-break:normal;overflow-wrap:anywhere">{{ inchi }}</code> <button class="copy-btn on-light" data-copy="{{ inchi }}">Copy</button></td><td>RDKit MolToInchi</td></tr>
+          {% endif %}
+          <tr><td>Molecular formula</td><td>{{ props.molecular_formula if props else compound.molecular_formula }}</td><td>RDKit CalcMolFormula</td></tr>
+          <tr><td>Molecular weight</td><td>{{ (props.molecular_weight if props else compound.molecular_weight) }} g/mol</td><td>RDKit Descriptors.MolWt (average mass)</td></tr>
+          {% if props and props.monoisotopic_mass %}
+          <tr><td>Monoisotopic mass</td><td>{{ props.monoisotopic_mass }} Da</td><td>RDKit CalcExactMolWt</td></tr>
+          {% endif %}
+          <tr><td>LogP (lipophilicity)</td><td>{{ props.logp if props else compound.logp }}</td><td>RDKit Descriptors.MolLogP</td></tr>
+          <tr><td>TPSA</td><td>{{ props.tpsa if props else compound.tpsa }} Å²</td><td>RDKit MolSurf.TPSA</td></tr>
+          <tr><td>H-bond donors</td><td>{{ props.hbd if props else compound.hbd }}</td><td>RDKit Lipinski.NumHDonors</td></tr>
+          <tr><td>H-bond acceptors</td><td>{{ props.hba if props else compound.hba }}</td><td>RDKit Lipinski.NumHAcceptors</td></tr>
+          <tr><td>Rotatable bonds</td><td>{{ props.rotatable_bonds if props else compound.rotatable_bonds }}</td><td>RDKit Lipinski.NumRotatableBonds</td></tr>
+          {% if props %}
+          <tr><td>Ring count</td><td>{{ props.ring_count }}</td><td>RDKit CalcNumRings</td></tr>
+          <tr><td>Heavy atoms</td><td>{{ props.heavy_atom_count }}</td><td>RDKit Mol.GetNumHeavyAtoms</td></tr>
+          <tr><td>Fraction Csp³</td><td>{{ props.fraction_csp3 }}</td><td>RDKit CalcFractionCSP3</td></tr>
+          <tr><td>Formal charge</td><td>{{ props.formal_charge }}</td><td>RDKit GetFormalCharge</td></tr>
+          <tr><td>Solubility estimate</td><td>{{ props.solubility_estimate }}{% if compound.solubility %} (library label: {{ compound.solubility }}){% endif %}</td><td>ESOL heuristic (computed)</td></tr>
+          <tr><td>Lipinski violations</td><td>{{ props.lipinski_violations }} — {{ 'PASS' if props.lipinski_pass else 'FAIL' }}</td><td>Lipinski Rule of Five</td></tr>
+          <tr><td>PAINS alert</td><td>{% if props.pains_alert %}<strong>{{ props.pains_alert }}</strong>{% else %}none{% endif %}</td><td>RDKit FilterCatalog (PAINS)</td></tr>
+          {% endif %}
+          <tr><td>Melting point</td><td>{{ compound.melting_point or '—' }}{% if compound.melting_point %} °C{% endif %}</td><td>{% if compound.melting_point %}Literature (common solid form){% else %}Not provided in URDL source data{% endif %}</td></tr>
+          <tr><td>Boiling point</td><td>{{ compound.boiling_point or '—' }}{% if compound.boiling_point %} °C{% endif %}</td><td>{% if compound.boiling_point %}Literature / estimate{% else %}Not provided in URDL source data{% endif %}</td></tr>
+          {% if compound.journal or compound.doi or compound.original_id or compound.year %}
+          <tr><td>URDL record ID</td><td><strong>{{ compound.original_id or '—' }}</strong>{% if compound.dataset_name %} ({{ compound.dataset_name }}){% endif %}</td><td>URDL final.csv</td></tr>
+          <tr><td>Journal</td><td>{{ compound.journal or '—' }}</td><td>URDL curation</td></tr>
+          <tr><td>Year / Volume / Pages</td><td>{{ compound.year or '—' }}{% if compound.volume %} · vol. {{ compound.volume }}{% endif %}{% if compound.page_no %} · pp. {{ compound.page_no }}{% endif %}</td><td>URDL curation</td></tr>
+          <tr><td>DOI</td><td>{% if compound.doi %}<a href="{{ doi_url or compound.doi }}" target="_blank" rel="noopener">{{ compound.doi }}</a>{% else %}—{% endif %}</td><td>Publisher record</td></tr>
+          <tr><td>Pots (reaction steps)</td><td>{{ compound.pots or '—' }}</td><td>URDL curation</td></tr>
+          {% endif %}
+          <tr><td>Mechanism of action</td><td><em>Not available — this is a novel research compound, not a marketed drug. No pharmacological mechanism is asserted by the source data.</em></td><td>Not curated</td></tr>
+          <tr><td>Side effects</td><td><em>Not available — no clinical data for this research compound.</em></td><td>Not curated</td></tr>
+        </tbody>
+      </table>
+      <p class="small muted">A PAINS alert is a structural warning, not proof of assay interference.</p>
+    </div>
+  </section>
+
+  <div>
+    <section class="card" aria-label="ADMET table">
+      <h2>ADMET estimate</h2>
+      <div class="hint">Rule-based heuristics. “Low” means no alert found, not proven safe.</div>
+      {% if predictions %}
+      <div class="admet-list">
+        <div class="admet-row">
+          <div class="admet-head"><span class="muted">BBB permeability</span><span class="badge {{ 'badge-red' if predictions.bbb_permeability=='Low' else 'badge-amber' }}">{{ predictions.bbb_permeability }}</span></div>
+          <p>{{ predictions.bbb_reason }}.</p>
+        </div>
+        <div class="admet-row">
+          <div class="admet-head"><span class="muted">CYP inhibition</span><span class="badge {{ 'badge-amber' if predictions.cyp_inhibition_risk=='Possible' else 'badge-green' }}">{{ predictions.cyp_inhibition_risk }}</span></div>
+          <p>{{ predictions.cyp_reason }}.</p>
+        </div>
+      </div>
+      {% else %}
+      <p class="muted">Structure could not be parsed — no ADMET computed.</p>
+      {% endif %}
+    </section>
+
+    <section class="card mt" aria-label="Sources">
+      <h2>Data sources &amp; provenance</h2>
+      <div class="hint">Where each value comes from — verify against the authority links.</div>
+      <ul class="check-list">
+        {% for s in sources %}
+        <li>
+          <span class="dot ok">✓</span>
+          <span>
+            {% if s.url %}
+            <a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.label }}</a>
+            {% else %}
+            {{ s.label }}
+            {% endif %}
+          </span>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="alert alert-warn mt" style="margin-bottom:0"><div>Educational use only — not medical advice. Confirm critical values in PubChem / ChEBI / DrugBank before use.</div></div>
+    </section>
+  </div>
+</div>
+{% endblock %}
