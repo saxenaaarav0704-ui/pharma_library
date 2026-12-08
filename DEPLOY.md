@@ -38,7 +38,7 @@ and its `assets/`), `library.db`, `chemotype.py`, `requirements.txt` and
    - Build: `pip install -r requirements.txt`
    - Start: `gunicorn app:app --workers 1 --threads 8 --timeout 120`
    - Health check: `/health`
-   - Plan: `0.5c-512mb` (paid; required for always-on)
+   - Plan: `free` (see the always-on note below)
 
 **Option B — Manual web service**
 
@@ -46,12 +46,15 @@ and its `assets/`), `library.db`, `chemotype.py`, `requirements.txt` and
 2. Language **Python 3**; build command `pip install -r requirements.txt`.
 3. Start command `gunicorn app:app --workers 1 --threads 8 --timeout 120`.
 4. Add env var `PYTHON_VERSION=3.12.3`.
-5. Health check path `/health`; choose the Starter/0.5 CPU instance.
+5. Health check path `/health`; choose the **Free** instance.
 
-> **Always-on vs free:** a Free instance sleeps after 15 minutes without
-> traffic and cold-starts on the next visit. Use the paid `0.5c-512mb` plan
-> (as set in `render.yaml`) to keep it up. To try it for free instead, change
-> `plan` to `free`.
+> **Free plan behavior:** the service sleeps after 15 minutes with no traffic.
+> The next visit triggers a cold start (~1 minute). Free instances get 750
+> instance hours per month, which covers 24/7 (about 730 h) if kept awake.
+> To keep it warm for free, create a monitor at <https://uptimerobot.com> (or
+> cron-job.org) that requests `https://<name>.onrender.com/health` every
+> 5 minutes. For a service that never sleeps without a pinger, change `plan`
+> in `render.yaml` to `0.5c-512mb` (paid, about $7/month).
 
 `gunicorn.conf.py` binds Gunicorn to `0.0.0.0:$PORT` (Render assigns `PORT`),
 so no `--bind` flag is needed in the start command. Gunicorn automatically loads

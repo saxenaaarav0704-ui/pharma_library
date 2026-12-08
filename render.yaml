@@ -2,9 +2,11 @@ services:
   - type: web
     name: molecule-intelligence
     runtime: python
-    # Always-on requires a paid instance. `free` sleeps after 15 minutes of no
-    # traffic and cold-starts on the next visit.
-    plan: 0.5c-512mb
+    # Free instance: no cost, sleeps after 15 minutes without traffic and
+    # cold-starts (~1 min) on the next visit. An external uptime pinger hitting
+    # /health every 5 minutes keeps it awake within the 750 h/month allowance.
+    # Change to `0.5c-512mb` (paid) for a genuinely always-on service.
+    plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 120
     healthCheckPath: /health
